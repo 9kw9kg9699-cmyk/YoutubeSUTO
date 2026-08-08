@@ -1,0 +1,148 @@
+"""
+YouTube AI Automation Script — "How Our Ancestors Survived the Stone Age"
+--------------------------------------------------------------------------
+A 1-minute, YouTube-safe factual history video with AI voiceover
++ copyright-safe stock footage, fully automated.
+
+HOW TO USE:
+1. Commit this file to your repo as video.py (or stone_age.py)
+2. Open a Codespace, then in the terminal run:
+       pip install edge-tts moviepy requests pillow
+       python stone_age.py
+3. Finished .mp4 lands in the output/ folder.
+
+You need a free Pexels API key from https://www.pexels.com/api/
+"""
+
+import asyncio
+import os
+import requests
+import edge_tts
+from moviepy.editor import (
+    VideoFileClip, AudioFileClip, concatenate_videoclips,
+    CompositeVideoClip, TextClip
+)
+
+# ------------------------------------------------------------------
+# 1. NARRATION SCRIPT (~60 seconds)
+#    Hook first — the first 3 seconds decide whether they stay.
+# ------------------------------------------------------------------
+SCRIPT_SEGMENTS = [
+    {
+        "text": "For 99 percent of human history, we lived like this. "
+                "No houses. No farms. No safety net.",
+        "keyword": "prehistoric cave landscape",
+    },
+    {
+        "text": "Your ancestors survived the Stone Age with one "
+                "advantage no other animal had: the ability to plan "
+                "ahead.",
+        "keyword": "ancient stone tools",
+    },
+    {
+        "text": "They sharpened stone into blades, turning a rock into "
+                "a knife, an axe, and a spear tip. Suddenly, humans "
+                "could hunt animals ten times their size.",
+        "keyword": "flint knapping stone tool",
+    },
+    {
+        "text": "Then came fire. Fire cooked food, unlocking calories "
+                "that grew our brains. It kept predators away at night, "
+                "and it turned darkness into time we could actually use.",
+        "keyword": "campfire night flames",
+    },
+    {
+        "text": "But the real weapon was cooperation. Humans hunted in "
+                "coordinated groups, shared food, and passed knowledge "
+                "to the next generation, so every child started where "
+                "their parents left off.",
+        "keyword": "tribe group silhouette fire",
+    },
+    {
+        "text": "They tracked seasons, followed migrating herds, and "
+                "learned which plants healed and which ones killed. "
+                "That knowledge was survival.",
+        "keyword": "wild herbs forest nature",
+    },
+    {
+        "text": "Everything you have today, the cities, the technology, "
+                "the language you're hearing right now, exists because "
+                "they made it through. Every single one of them "
+                "survived long enough to matter.",
+        "keyword": "sunrise mountains horizon",
+    },
+]
+
+VOICE = "en-US-GuyNeural"   # documentary narrator voice
+OUTPUT_DIR = "output"
+PEXELS_API_KEY = os.environ.get("PEXELS_API_KEY", "YOUR_PEXELS_API_KEY_HERE")
+
+os.makedirs(OUTPUT_DIR, exist_ok=True)
+
+
+# ------------------------------------------------------------------
+# 2. VOICEOVER (edge-tts — free, no API key)
+# ------------------------------------------------------------------
+async def generate_voiceover(text: str, out_path: str):
+    communicate = edge_tts.Communicate(text, VOICE)
+    await communicate.save(out_path)
+
+
+# ------------------------------------------------------------------
+# 3. STOCK FOOTAGE (Pexels)
+# ------------------------------------------------------------------
+def fetch_pexels_clip(keyword: str, out_path: str):
+    headers = {"Authorization": PEXELS_API_KEY}
+    url = (f"https://api.pexels.com/videos/search?query={keyword}"
+           f"&per_page=1&orientation=portrait")
+    resp = requests.get(url, headers=headers, timeout=15)
+    resp.raise_for_status()
+    data = resp.json()
+    video_url = data["videos"][0]["video_files"][0]["link"]
+    with open(out_path, "wb") as f:
+        f.write(requests.get(video_url, timeout=30).content)
+
+
+# ------------------------------------------------------------------
+# 4. BUILD VIDEO
+# ------------------------------------------------------------------
+def build_video():
+    clips = []
+
+    for i, seg in enumerate(SCRIPT_SEGMENTS):
+        audio_path = f"{OUTPUT_DIR}/audio_{i}.mp3"
+        video_path = f"{OUTPUT_DIR}/clip_{i}.mp4"
+
+        asyncio.run(generate_voiceover(seg["text"], audio_path))
+        audio_clip = AudioFileClip(audio_path)
+
+        fetch_pexels_clip(seg["keyword"], video_path)
+        video_clip = (
+            VideoFileClip(video_path)
+            .subclip(0, audio_clip.duration)
+            .resize(height=1920)   # vertical / Shorts format
+            .set_audio(audio_clip)
+        )
+
+        caption = (
+            TextClip(
+                seg["text"], fontsize=42, color="white",
+                font="Arial-Bold", method="caption",
+                size=(video_clip.w * 0.85, None),
+                stroke_color="black", stroke_width=2,
+            )
+            .set_duration(audio_clip.duration)
+            .set_position(("center", "bottom"))
+        )
+
+        clips.append(CompositeVideoClip([video_clip, caption]))
+
+    final = concatenate_videoclips(clips, method="compose")
+    final.write_videofile(
+        f"{OUTPUT_DIR}/stone_age_survival.mp4",
+        fps=30, codec="libx264", audio_codec="aac"
+    )
+
+
+if __name__ == "__main__":
+    build_video()
